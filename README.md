@@ -34,6 +34,14 @@ The app returns:
 pip install -r requirements.txt
 ```
 
+## Model
+
+The app uses the fine-tuned seed-1 PINN. Training settings were selected by five-fold
+cross-validation on 200 development specimens. The checkpoint and matching feature
+scalers are bundled in `artifacts/`. Capacity estimates are reported in kN·m.
+The model covers simply supported FRP-reinforced concrete beams with flexural failure
+by concrete crushing or FRP rupture.
+
 ## Run the Streamlit App
 
 ```bash

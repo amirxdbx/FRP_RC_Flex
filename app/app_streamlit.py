@@ -1,423 +1,282 @@
 from __future__ import annotations
 
-import math
-import sys
+from hashlib import sha256
+from io import BytesIO
+from math import pi
 from pathlib import Path
+import sys
 
+import numpy as np
 import pandas as pd
 import streamlit as st
-import streamlit.components.v1 as components
-
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.service import get_predictor
+from app.service import Predictor, get_predictor
 
-
-st.set_page_config(page_title="FRP-RC PINN Predictor", page_icon="📐", layout="wide")
-
-st.markdown(
-    """
-    <style>
-    .block-container {
-        padding-top: 2rem;
-        padding-bottom: 2rem;
-    }
-    .hero-card {
-        padding: 1.1rem 1.2rem 0.95rem 1.2rem;
-        border: 1px solid rgba(11, 110, 79, 0.14);
-        border-radius: 18px;
-        background: linear-gradient(135deg, #f4fbf7 0%, #ffffff 55%, #eef6f2 100%);
-        margin-bottom: 1rem;
-    }
-    .hero-title {
-        font-size: 2rem;
-        font-weight: 700;
-        color: #0B6E4F;
-        margin: 0 0 0.2rem 0;
-        line-height: 1.1;
-    }
-    .hero-subtitle {
-        font-size: 1rem;
-        color: #40534c;
-        margin: 0;
-    }
-    .section-label {
-        font-size: 0.9rem;
-        font-weight: 700;
-        letter-spacing: 0.04em;
-        text-transform: uppercase;
-        color: #0B6E4F;
-        margin-top: 0.2rem;
-        margin-bottom: 0.15rem;
-    }
-    .section-note {
-        font-size: 0.92rem;
-        color: #5b6761;
-        margin-top: 0;
-        margin-bottom: 0.9rem;
-    }
-    .summary-card {
-        padding: 0.9rem 1rem;
-        border-radius: 16px;
-        background: #f7faf8;
-        border: 1px solid rgba(17, 17, 17, 0.08);
-    }
-    </style>
-    <div class="hero-card">
-      <div class="hero-title">FRP-RC PINN Predictor</div>
-      <p class="hero-subtitle">
-        Predict flexural capacity and CC/FR failure tendency using the trained physics-informed model.
-      </p>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
-
-DEFAULT_INPUTS = {
-    "b_mm": 200.0,
-    "d_mm": 254.0,
-    "fc_MPa": 39.6,
-    "Af_mm2": 393.0,
-    "n_bars": 4,
-    "bar_diameter_mm": 11.2,
-    "viz_bars_direct": 4,
-    "Ef_GPa": 48.7,
-    "ffu_MPa": 995.0,
+FEATURES = {
+    "b_mm": ("Beam width", "mm", 200.0, 1.0),
+    "d_mm": ("Effective depth", "mm", 254.0, 1.0),
+    "fc_MPa": ("Concrete compressive strength", "MPa", 39.6, 0.1),
+    "Af_mm2": ("FRP reinforcement area", "mm²", 393.0, 1.0),
+    "Ef_GPa": ("FRP elastic modulus", "GPa", 48.7, 0.1),
+    "ffu_MPa": ("FRP tensile strength", "MPa", 995.0, 1.0),
 }
+MODES = {"CC": "Concrete crushing", "FR": "FRP rupture"}
 
 
-@st.cache_resource
-def load_predictor():
-    return get_predictor()
-
-
-def area_from_bar_layout(n_bars: int, bar_diameter_mm: float) -> float:
-    return n_bars * math.pi * (bar_diameter_mm ** 2) / 4.0
-
-
-def equivalent_bar_diameter(af_mm2: float, n_bars: int) -> float:
-    return math.sqrt((4.0 * af_mm2) / (max(n_bars, 1) * math.pi))
-
-
-def render_section_svg(
-    b_mm: float,
-    d_mm: float,
-    n_bars: int,
-    bar_diameter_mm: float,
-    af_mm2: float,
-    mode_label: str,
-) -> str:
-    width = 550
-    height = 375
-    margin_x = 70
-    margin_y = 28
-    max_section_w = 400
-    max_section_h = 290
-
-    # Scale the sketch to the actual b:d proportion instead of forcing
-    # every section into the same rectangle.
-    scale = min(max_section_w / b_mm, max_section_h / d_mm)
-    section_w = b_mm * scale
-    section_h = d_mm * scale
-
-    x0 = margin_x + (max_section_w - section_w) / 2
-    y0 = margin_y
-    cover = 24
-    stirrup_inset = 18
-    y_bars = y0 + section_h - cover - 10
-
-    max_bar_px = 16
-    scaled_bar_r = max(5, min(max_bar_px, 0.45 * bar_diameter_mm))
-
-    if n_bars == 1:
-        centers = [x0 + section_w / 2]
-    else:
-        left = x0 + cover + scaled_bar_r + 6
-        right = x0 + section_w - cover - scaled_bar_r - 6
-        spacing = (right - left) / (n_bars - 1)
-        centers = [left + i * spacing for i in range(n_bars)]
-
-    circles = "\n".join(
-        f"<circle cx='{cx:.1f}' cy='{y_bars:.1f}' r='{scaled_bar_r:.1f}' "
-        "fill='#0D7A57' stroke='#064E3B' stroke-width='2.2' />"
-        for cx in centers
+def number_input(feature: str, help_text: str | None = None) -> float:
+    label, unit, default, step = FEATURES[feature]
+    return st.number_input(
+        f"{label} ({unit})",
+        min_value=0.01,
+        value=default,
+        step=step,
+        format="%.2f",
+        key=feature,
+        help=help_text,
     )
 
-    return f"""
-    <svg viewBox="0 0 {width} {height}" width="100%" height="100%"
-         preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
-      <defs>
-        <linearGradient id="concreteGrad" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#ECE8DF"/>
-          <stop offset="100%" stop-color="#D3CEC4"/>
-        </linearGradient>
-        <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
-          <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#000000" flood-opacity="0.16"/>
-        </filter>
-        <pattern id="speckle" width="28" height="28" patternUnits="userSpaceOnUse">
-          <circle cx="6" cy="8" r="1.3" fill="#BBB3A7"/>
-          <circle cx="18" cy="10" r="1.1" fill="#B2AA9D"/>
-          <circle cx="11" cy="20" r="1.4" fill="#C2BAAF"/>
-          <circle cx="22" cy="22" r="1.0" fill="#B7B0A5"/>
-        </pattern>
-      </defs>
 
-      <rect x="0" y="0" width="{width}" height="{height}" fill="#F7FAF8" rx="18"/>
-      <rect x="{x0}" y="{y0}" width="{section_w}" height="{section_h}" rx="14"
-            fill="url(#concreteGrad)" stroke="#5F5A52" stroke-width="3.2" filter="url(#shadow)"/>
-      <rect x="{x0}" y="{y0}" width="{section_w}" height="{section_h}" rx="14"
-            fill="url(#speckle)" opacity="0.55"/>
-      <rect x="{x0 + stirrup_inset}" y="{y0 + stirrup_inset}"
-            width="{section_w - 2 * stirrup_inset}" height="{section_h - 2 * stirrup_inset}"
-            rx="10" fill="none" stroke="#8F877A" stroke-width="4"/>
-      <rect x="{x0 + 10}" y="{y0 + 10}" width="{section_w - 20}" height="{section_h * 0.26:.1f}"
-            rx="10" fill="#FFFFFF" opacity="0.16"/>
-      {circles}
-      <line x1="{x0 + cover}" y1="{y_bars}" x2="{x0 + section_w - cover}" y2="{y_bars}"
-            stroke="#7C7468" stroke-width="2" stroke-dasharray="5 5" opacity="0.55"/>
-      <text x="{x0 + section_w / 2:.1f}" y="{y0 + section_h + 28:.1f}"
-            text-anchor="middle" font-size="13" fill="#666666">
-        scaled to b:d = {b_mm:.0f}:{d_mm:.0f}
-      </text>
+def bar_area(count, diameter):
+    return count * (pi / 4.0) * diameter**2
+
+
+def section_svg(width: float, depth: float, count: int) -> str:
+    scale = min(222.0 / width, 132.0 / depth)
+    section_width = width * scale
+    left = 189.0 - section_width / 2.0
+    right = left + section_width
+    top = 43.0
+    centroid = top + depth * scale
+    bottom = centroid + 18.0
+    bar_radius = min(5.3, 0.24 * section_width / count)
+    bars = "".join(
+        f'<circle cx="{left + section_width * (i + 0.5) / count:g}" cy="{centroid:g}" '
+        f'r="{bar_radius:g}" fill="#a85512" stroke="#71370e" />'
+        for i in range(count)
+    )
+    arrow = right + 24.0
+    return f"""
+    <svg viewBox="0 0 420 220" xmlns="http://www.w3.org/2000/svg"
+         role="img" aria-label="Section sketch with beam width and effective depth">
+      <rect width="420" height="220" rx="12" fill="#eef3f7"/>
+      <rect x="{left:g}" y="{top:g}" width="{section_width:g}" height="{bottom-top:g}"
+            fill="#e2e8ef" stroke="#34485b" stroke-width="1.4"/>
+      <path d="M {left:g} {centroid:g} H {right:g}"
+            stroke="#667789" stroke-dasharray="3 4"/>
+      {bars}
+      <g stroke="#526879" stroke-width="1" fill="none">
+        <path d="M {left:g} 24 H {right:g} M {left:g} 19 V 30 M {right:g} 19 V 30"/>
+        <path d="M {arrow:g} {top:g} V {centroid:g}
+                 M {arrow-5:g} {top:g} h 10 M {arrow-5:g} {centroid:g} h 10"/>
+      </g>
+      <g fill="#24384c" font-family="system-ui,sans-serif" font-size="12" text-anchor="middle">
+        <text x="189" y="16">{width:g} mm</text>
+        <text x="{arrow+31:g}" y="{(top+centroid)/2+4:g}">{depth:g} mm</text>
+      </g>
     </svg>
     """
 
 
-def render_section_component(
-    b_mm: float,
-    d_mm: float,
-    n_bars: int,
-    bar_diameter_mm: float,
-    af_mm2: float,
-    mode_label: str,
-) -> str:
-    svg = render_section_svg(
-        b_mm=b_mm,
-        d_mm=d_mm,
-        n_bars=n_bars,
-        bar_diameter_mm=bar_diameter_mm,
-        af_mm2=af_mm2,
-        mode_label=mode_label,
+def out_of_range(frame: pd.DataFrame, predictor: Predictor) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            feature: ~frame[feature].between(lower, upper)
+            for feature, (lower, upper) in predictor.metadata["development_ranges"].items()
+        },
+        index=frame.index,
     )
-    return f"""
-    <!DOCTYPE html>
-    <html>
-      <head>
-        <meta charset="utf-8" />
-        <style>
-          html, body {{
-            margin: 0;
-            padding: 0;
-            background: transparent;
-            overflow: hidden;
-          }}
-          .figure-shell {{
-            height: 100vh;
-            padding: 8px 10px;
-            box-sizing: border-box;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            background: #F7FAF8;
-            border-radius: 18px;
-          }}
-          .figure-shell svg {{
-            display: block;
-            width: 100%;
-            height: 100%;
-          }}
-        </style>
-      </head>
-      <body>
-        <div class="figure-shell">
-          {svg}
-        </div>
-      </body>
-    </html>
-    """
 
 
-predictor = load_predictor()
+def single_specimen(predictor: Predictor) -> None:
+    inputs, outputs = st.columns([1.1, 1], gap="large")
+    with inputs, st.container(border=True):
+        st.subheader("Beam inputs")
+        st.markdown("**Section geometry**")
+        width_col, depth_col = st.columns(2)
+        with width_col:
+            width = number_input("b_mm")
+        with depth_col:
+            depth = number_input("d_mm", "Distance from the compression face to the FRP centroid.")
 
-tab_single, tab_batch = st.tabs(["Single Prediction", "Batch CSV"])
-
-with tab_single:
-    input_col, preview_shell = st.columns([1, 0.65], gap="large")
-
-    with input_col:
-        st.markdown('<div class="section-label">Geometry</div>', unsafe_allow_html=True)
-        st.markdown(
-            '<p class="section-note">Define the beam cross-section used by the predictor.</p>',
-            unsafe_allow_html=True,
-        )
-        st.latex(r"\text{Geometry:}\quad b,\ d")
-        g1, g2 = st.columns(2)
-        with g1:
-            b_mm = st.number_input(
-                r"Beam width, $b$ (mm)",
-                min_value=1.0,
-                value=DEFAULT_INPUTS["b_mm"],
-                step=1.0,
-                help="Section width measured in millimetres.",
-            )
-        with g2:
-            d_mm = st.number_input(
-                r"Effective depth, $d$ (mm)",
-                min_value=1.0,
-                value=DEFAULT_INPUTS["d_mm"],
-                step=1.0,
-                help="Distance from compression face to FRP reinforcement centroid.",
-            )
-
-        st.markdown('<div class="section-label">Reinforcement</div>', unsafe_allow_html=True)
-        st.markdown(
-            '<p class="section-note">Provide FRP area directly or derive it from bar count and bar diameter.</p>',
-            unsafe_allow_html=True,
-        )
-        st.latex(r"A_f = n \cdot \frac{\pi \phi^2}{4}")
-        af_mode = st.radio(
-            "Reinforcement input mode",
-            options=["Direct Af", "Bar count + diameter"],
-            horizontal=True,
-            label_visibility="collapsed",
-        )
-
-        if af_mode == "Direct Af":
-            r1, r2 = st.columns([1.25, 1.0])
-            with r1:
-                Af_mm2 = st.number_input(
-                    r"FRP area, $A_f$ (mm²)",
-                    min_value=1.0,
-                    value=DEFAULT_INPUTS["Af_mm2"],
-                    step=1.0,
-                )
-            with r2:
-                viz_bars_direct = st.number_input(
-                    "Bars shown in preview",
-                    min_value=1,
-                    max_value=12,
-                    value=DEFAULT_INPUTS["viz_bars_direct"],
-                    step=1,
-                    help="Only used to draw an equivalent layout in the section preview.",
-                )
-            n_bars = int(viz_bars_direct)
-            bar_diameter_mm = equivalent_bar_diameter(Af_mm2, n_bars)
-            st.caption(
-                f"Equivalent preview layout: {n_bars} bars with diameter {bar_diameter_mm:.2f} mm."
-            )
+        st.markdown("**Tension reinforcement**")
+        layout = st.radio("Enter reinforcement by", ["Total area", "Bar count and diameter"], horizontal=True)
+        if layout == "Total area":
+            area = number_input("Af_mm2")
+            sketch_bars = 4
         else:
-            r1, r2, r3 = st.columns([0.9, 1.1, 1.0])
-            with r1:
-                n_bars = int(
-                    st.number_input(
-                        r"Bar count, $n$",
-                        min_value=1,
-                        max_value=12,
-                        value=DEFAULT_INPUTS["n_bars"],
-                        step=1,
-                    )
-                )
-            with r2:
-                bar_diameter_mm = st.number_input(
-                    r"Bar diameter, $\phi$ (mm)",
-                    min_value=1.0,
-                    value=DEFAULT_INPUTS["bar_diameter_mm"],
-                    step=0.1,
-                )
-            Af_mm2 = area_from_bar_layout(n_bars, bar_diameter_mm)
-            with r3:
-                st.metric(r"Computed $A_f$", f"{Af_mm2:.2f} mm²")
+            count_col, diameter_col = st.columns(2)
+            with count_col:
+                sketch_bars = st.number_input("Number of bars", min_value=1, max_value=100, value=4, step=1)
+            with diameter_col:
+                diameter = st.number_input("Bar diameter (mm)", min_value=0.01, value=11.2, step=0.1)
+            area = bar_area(sketch_bars, diameter)
+            st.caption(f"Calculated reinforcement area · {area:.2f} mm²")
 
-        st.markdown('<div class="section-label">Material Properties</div>', unsafe_allow_html=True)
-        st.markdown(
-            '<p class="section-note">Specify the concrete and FRP mechanical properties.</p>',
-            unsafe_allow_html=True,
-        )
-        st.latex(r"\text{Material inputs:}\quad f'_c,\ E_f,\ f_{fu}")
-        m1, m2, m3 = st.columns(3)
-        with m1:
-            fc_MPa = st.number_input(
-                r"Concrete strength, $f'_c$ (MPa)",
-                min_value=1.0,
-                value=DEFAULT_INPUTS["fc_MPa"],
-                step=0.1,
-            )
-        with m2:
-            Ef_GPa = st.number_input(
-                r"FRP modulus, $E_f$ (GPa)",
-                min_value=1.0,
-                value=DEFAULT_INPUTS["Ef_GPa"],
-                step=0.1,
-            )
-        with m3:
-            ffu_MPa = st.number_input(
-                r"FRP tensile strength, $f_{fu}$ (MPa)",
-                min_value=1.0,
-                value=DEFAULT_INPUTS["ffu_MPa"],
-                step=1.0,
-            )
+        st.markdown("**Material properties**")
+        concrete = number_input("fc_MPa")
+        modulus_col, strength_col = st.columns(2)
+        with modulus_col:
+            modulus = number_input("Ef_GPa")
+        with strength_col:
+            strength = number_input("ffu_MPa")
+        beam = dict(zip(FEATURES, (width, depth, concrete, area, modulus, strength)))
+        if st.button("Predict capacity", type="primary", width="stretch"):
+            st.session_state.pop("beam_prediction", None)
+            try:
+                prediction = predictor.predict_records([beam])[0]
+                st.session_state.beam_prediction = (beam, prediction)
+            except ValueError as exc:
+                st.error(str(exc))
 
-        submitted = st.button("Predict Capacity", type="primary", use_container_width=True)
+    with outputs, st.container(border=True):
+        st.subheader("Prediction")
+        flagged = out_of_range(pd.DataFrame([beam]), predictor).iloc[0]
+        if flagged.any():
+            names = ", ".join(FEATURES[feature][0].lower() for feature in flagged[flagged].index)
+            st.warning(f"Outside the development range: {names}.")
+        saved = st.session_state.get("beam_prediction")
+        if saved is None:
+            st.info("Enter the beam properties and select Predict capacity.")
+        elif saved[0] != beam:
+            st.info("The inputs have changed. Select Predict capacity to update the result.")
+        else:
+            prediction = saved[1]
+            moment = prediction["predicted_moment_kNm"]
+            p_fr = prediction["p_fr"]
+            capacity, failure = st.columns(2)
+            capacity.metric("Ultimate moment", f"{moment:.2f} kN·m")
+            failure.metric("Predicted mode", MODES[prediction["predicted_failure_mode"]])
+            st.progress(p_fr, text=f"Estimated FRP rupture probability · {100 * p_fr:.1f} %")
+            if moment <= 0:
+                st.warning("The model returned a non-positive moment for these inputs.")
+            with st.expander("Sectional diagnostics"):
+                st.write(f"Sectional moment: **{prediction['mixed_section_moment_kNm']:.2f} kN·m**")
+                st.write(f"Relative force imbalance: **{prediction['equilibrium_residual']:.3f}**")
+        st.markdown("**Section sketch**")
+        st.image(section_svg(width, depth, sketch_bars).strip(), width="stretch")
+        detail = " The bar count shown is illustrative in total-area mode." if layout == "Total area" else ""
+        st.caption("Effective depth is measured to the FRP centroid." + detail)
 
-    if submitted:
-        st.session_state["single_prediction_result"] = predictor.predict_records(
-            [
-                {
-                    "b_mm": b_mm,
-                    "d_mm": d_mm,
-                    "fc_MPa": fc_MPa,
-                    "Af_mm2": Af_mm2,
-                    "Ef_GPa": Ef_GPa,
-                    "ffu_MPa": ffu_MPa,
-                }
-            ]
-        )[0]
 
-    with preview_shell:
-        components.html(
-            render_section_component(
-                b_mm=b_mm,
-                d_mm=d_mm,
-                n_bars=n_bars,
-                bar_diameter_mm=bar_diameter_mm,
-                af_mm2=Af_mm2,
-                mode_label=af_mode,
-            ),
-            height=430,
-        )
-        result = st.session_state.get("single_prediction_result")
-        if result is not None:
-            st.markdown("---")
-            st.markdown('<div class="section-label">Prediction Output</div>', unsafe_allow_html=True)
-            st.latex(r"\hat{M},\ p_{\mathrm{FR}},\ p_{\mathrm{CC}}")
-            out1, out2, out3 = st.columns(3)
-            out1.metric(r"Predicted $\hat{M}$", f"{result['predicted_moment_kNm']:.1f} kN·m")
-            out2.metric("Failure Mode", result["predicted_failure_mode"])
-            out3.metric(r"$p_{\mathrm{FR}}$", f"{result['p_fr']:.3f}")
+def read_batch(contents: bytes) -> pd.DataFrame:
+    data = pd.read_csv(BytesIO(contents))
+    if data.empty:
+        raise ValueError("The CSV contains a header but no beam records.")
+    if "Af_mm2" not in data and {"n_bars", "bar_diameter_mm"} <= set(data):
+        counts = pd.to_numeric(data["n_bars"], errors="coerce")
+        diameters = pd.to_numeric(data["bar_diameter_mm"], errors="coerce")
+        good = counts.gt(0) & counts.mod(1).eq(0) & np.isfinite(diameters) & diameters.gt(0)
+        if not good.all():
+            row = good.index[~good][0] + 1
+            raise ValueError(f"Data row {row} requires a positive whole bar count and a positive finite diameter.")
+        data["Af_mm2"] = bar_area(counts, diameters)
+    return data
 
-with tab_batch:
-    st.write(
-        "Upload a CSV with columns `b_mm,d_mm,fc_MPa,Af_mm2,Ef_GPa,ffu_MPa` "
-        "or with `n_bars` and `bar_diameter_mm`; the app will compute `Af_mm2` automatically."
+
+def batch_csv(predictor: Predictor) -> None:
+    st.subheader("Batch prediction")
+    st.write("Upload one specimen per row. Supply the total area as `Af_mm2`, or use `n_bars` and `bar_diameter_mm`.")
+    st.download_button(
+        "Download CSV template",
+        data=(ROOT / "sample_input.csv").read_bytes(),
+        file_name="frp_beam_inputs.csv",
+        mime="text/csv",
+        on_click="ignore",
     )
-    uploaded = st.file_uploader("CSV file", type=["csv"])
-    if uploaded is not None:
-        df = pd.read_csv(uploaded)
-        if {"n_bars", "bar_diameter_mm"}.issubset(df.columns) and "Af_mm2" not in df.columns:
-            df["Af_mm2"] = area_from_bar_layout(df["n_bars"], df["bar_diameter_mm"])
-        st.subheader("Input Preview")
-        st.dataframe(df.head(), use_container_width=True)
+    with st.expander("Required columns and units"):
+        st.code(",".join(predictor.feature_names), language=None)
+        st.caption("The units, in column order, are mm, mm, MPa, mm², GPa and MPa.")
+    uploaded = st.file_uploader("Beam data", type=["csv"], help="Use the column names in the CSV template.")
+    if uploaded is None:
+        return
+    contents = uploaded.getvalue()
+    fingerprint = sha256(contents).digest()
+    try:
+        data = read_batch(contents)
+    except ValueError as exc:
+        st.error(f"Could not read beam data: {exc}")
+        return
+    st.caption(f"{len(data):,} specimen rows · showing up to five")
+    st.dataframe(data.head(), hide_index=True, width="stretch")
+    if st.button("Predict batch", type="primary"):
+        st.session_state.pop("batch_prediction", None)
+        try:
+            result = predictor.predict_dataframe(data)
+            result["outside_development_range"] = out_of_range(result, predictor).any(axis=1)
+            st.session_state.batch_prediction = (fingerprint, result)
+        except ValueError as exc:
+            st.error(str(exc))
+    saved = st.session_state.get("batch_prediction")
+    if saved is not None and saved[0] == fingerprint:
+        result = saved[1]
+        outside = int(result["outside_development_range"].sum())
+        if outside:
+            st.warning(f"{outside:,} of {len(result):,} specimens had at least one input outside the development range.")
+        columns = ["predicted_moment_kNm", "predicted_failure_mode", "p_fr", "outside_development_range"]
+        st.dataframe(
+            result[columns],
+            hide_index=True,
+            width="stretch",
+            column_config={
+                "predicted_moment_kNm": st.column_config.NumberColumn("Ultimate moment (kN·m)", format="%.2f"),
+                "predicted_failure_mode": "Mode",
+                "p_fr": st.column_config.NumberColumn("FRP rupture probability", format="%.3f"),
+                "outside_development_range": "Outside development range",
+            },
+        )
+        st.download_button(
+            "Download predictions",
+            data=result.to_csv(index=False),
+            file_name="frp_predictions.csv",
+            mime="text/csv",
+            on_click="ignore",
+        )
 
-        if st.button("Run Batch Prediction"):
-            result_df = predictor.predict_dataframe(df)
-            st.subheader("Predictions")
-            st.dataframe(result_df, use_container_width=True)
-            st.download_button(
-                label="Download predictions.csv",
-                data=result_df.to_csv(index=False).encode("utf-8"),
-                file_name="predictions.csv",
-                mime="text/csv",
-            )
+
+def model_scope(predictor: Predictor) -> None:
+    st.subheader("Model and scope")
+    run = predictor.metadata["source_run"]
+    st.write(
+        f"The PINN was fitted and fine-tuned on {run['development_specimens']} specimens, "
+        f"using settings selected by {run['validation_folds']}-fold cross-validation. "
+        f"The deployed fit uses initialisation seed {run['seed']}."
+    )
+    st.write(
+        "Capacity estimates for crushing and rupture are blended using the predicted rupture probability. "
+        f"FRP rupture is reported when that probability is at least {predictor.threshold:.2f}."
+    )
+    st.write(
+        "The model covers simply supported concrete beams with internal longitudinal FRP bars and "
+        "flexural failure by concrete crushing or FRP rupture. The estimate is an ultimate test-scale "
+        "moment for research use. Design checks require a code-based resistance and the applicable safety factors."
+    )
+    st.markdown("**Development input ranges**")
+    ranges = [
+        dict(Input=FEATURES[feature][0], Minimum=lower, Maximum=upper, Unit=FEATURES[feature][1])
+        for feature, (lower, upper) in predictor.metadata["development_ranges"].items()
+    ]
+    st.dataframe(ranges, hide_index=True, width="stretch")
+    st.caption("These are observed ranges for individual inputs. Combinations inside them can still be unfamiliar to the model.")
+
+
+def main() -> None:
+    st.set_page_config(page_title="FRP-RC flexural capacity", layout="wide")
+    st.title("FRP-RC flexural capacity")
+    st.write("Estimate ultimate bending moment and flexural failure mode for concrete beams reinforced with FRP bars.")
+    predictor = get_predictor()
+
+    single, batch, scope = st.tabs(["Single specimen", "Batch CSV", "Model and scope"])
+    with single:
+        single_specimen(predictor)
+    with batch:
+        batch_csv(predictor)
+    with scope:
+        model_scope(predictor)
+
+
+if __name__ == "__main__":
+    main()

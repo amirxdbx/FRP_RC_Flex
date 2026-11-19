@@ -6,8 +6,10 @@ gatherUsageStats = false
 
 [theme]
 base = "light"
-primaryColor = "#0B6E4F"
-backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F3F7F4"
-textColor = "#111111"
-
+primaryColor = "#215985"
+backgroundColor = "#F7F9FC"
+secondaryBackgroundColor = "#EDF2F7"
+textColor = "#16283A"
+linkColor = "#1D5381"
+borderColor = "#CCD7E3"
+showWidgetBorder = true

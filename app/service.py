@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import json
 from functools import lru_cache
+from hashlib import sha256
+from io import BytesIO
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import torch
 
@@ -34,10 +37,11 @@ class Predictor:
             use_failure_head=bool(arch["use_failure_head"]),
         ).to(self.device)
 
-        try:
-            ckpt = torch.load(MODEL_PATH, map_location=self.device, weights_only=True)
-        except TypeError:
-            ckpt = torch.load(MODEL_PATH, map_location=self.device)
+        weights = MODEL_PATH.read_bytes()
+        expected_digest = self.metadata.get("checkpoint_sha256")
+        if expected_digest is not None and sha256(weights).hexdigest() != expected_digest:
+            raise ValueError("The PINN checkpoint does not match its model metadata.")
+        ckpt = torch.load(BytesIO(weights), map_location=self.device, weights_only=True)
         state_dict = ckpt["model"] if isinstance(ckpt, dict) and "model" in ckpt else ckpt
         self.model.load_state_dict(state_dict)
         self.model.eval()
@@ -56,7 +60,7 @@ class Predictor:
         raw = torch.tensor(prepared[self.feature_names].to_numpy(), dtype=torch.float32, device=self.device)
         scaled = (raw - self.mu_x) / self.std_x
 
-        with torch.no_grad():
+        with torch.inference_mode():
             m_cr_s, m_fr_s, cd_cr_raw, cd_fr_raw, pfr_logits = self.model(scaled)
             p_fr = torch.sigmoid(pfr_logits).squeeze(1)
             z_hard = (p_fr >= self.threshold).float()
@@ -114,6 +118,8 @@ class Predictor:
         out["alpha_fr"] = phys.alpha_fr.cpu().numpy()
         out["beta_fr"] = phys.beta_fr.cpu().numpy()
         out["stress_ratio_cr_uncapped"] = phys.stress_ratio_cr_uncapped.cpu().numpy()
+        if not np.isfinite(out.select_dtypes(include="number").to_numpy(dtype=np.float64)).all():
+            raise ValueError("The model returned a non-finite result. Check the input values and units.")
         return out
 
     def _validate_inputs(self, df: pd.DataFrame) -> pd.DataFrame:
@@ -125,12 +131,12 @@ class Predictor:
             )
 
         df = df[self.feature_names].apply(pd.to_numeric, errors="coerce")
-        if df.isna().any().any():
-            raise ValueError("All inputs must be numeric and non-empty.")
-
         for column in self.feature_names:
-            if (df[column] <= 0).any():
-                raise ValueError(f"Column '{column}' must contain strictly positive values.")
+            values = df[column].to_numpy(dtype=np.float64, na_value=np.nan)
+            invalid = ~np.isfinite(values) | (values <= 0)
+            if invalid.any():
+                row = np.flatnonzero(invalid)[0] + 1
+                raise ValueError(f"Data row {row}: '{column}' must be a positive, finite number.")
         return df
 
 

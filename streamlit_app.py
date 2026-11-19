@@ -1,2 +1,4 @@
-from app.app_streamlit import *  # noqa: F401,F403
+from app.app_streamlit import main
 
+
+main()

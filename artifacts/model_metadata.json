@@ -1,5 +1,5 @@
 {
-  "model_name": "frp_rc_pinn_seed42",
+  "model_name": "frp_rc_pinn_cv5_seed1",
   "checkpoint_name": "best_pinn_phys.pth",
   "feature_names": [
     "b_mm",
@@ -25,28 +25,57 @@
   },
   "scalers": {
     "mu_x": [
-      189.398882,
-      265.916759,
-      43.274302,
-      449.483799,
-      57.975698,
-      1015.474862
+      185.69300842285156,
+      243.1421661376953,
+      45.323402404785156,
+      473.98748779296875,
+      57.8034782409668,
+      1071.2623291015625
     ],
     "std_x": [
-      69.412164,
-      77.792695,
-      14.454703,
-      335.391748,
-      28.678637,
-      353.668303
+      33.31732177734375,
+      80.0338363647461,
+      15.75733757019043,
+      323.5674743652344,
+      23.076740264892578,
+      361.0076904296875
     ],
-    "mu_y": 0.001079194135,
-    "std_y": 0.000492366158
+    "mu_y": 0.001391876838169992,
+    "std_y": 0.0005270338733680546
   },
   "source_run": {
-    "run_name": "run_20260227_134017_seed42",
-    "comparison_workbook": "outputs3/run_20260227_134017_seed42/pinn_full_comparison.xlsx",
-    "checkpoint": "outputs3/run_20260227_134017_seed42/checkpoints/best_pinn_phys.pth"
+    "seed": 1,
+    "development_specimens": 200,
+    "validation_folds": 5,
+    "initial_epochs": 636,
+    "fine_tuning_epochs": 55,
+    "rupture_capacity_loss_weight": 1.0
+  },
+  "checkpoint_sha256": "21c72c4d5242a3a197ed8867bf10b561b0d45c79bfb4cf7d27b45032b2bc5229",
+  "development_ranges": {
+    "b_mm": [
+      125.0,
+      280.0
+    ],
+    "d_mm": [
+      122.29,
+      510.5
+    ],
+    "fc_MPa": [
+      25.1,
+      114.9
+    ],
+    "Af_mm2": [
+      56.6,
+      1963.5
+    ],
+    "Ef_GPa": [
+      35.63,
+      140.0
+    ],
+    "ffu_MPa": [
+      489.3,
+      2401.0
+    ]
   }
 }
-

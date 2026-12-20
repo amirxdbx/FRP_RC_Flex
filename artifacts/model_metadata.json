@@ -1,6 +1,5 @@
 {
-  "model_name": "frp_rc_pinn_cv5_seed1",
-  "checkpoint_name": "best_pinn_phys.pth",
+  "model_name": "frp_rc_pinn_ensemble5_ec2",
   "feature_names": [
     "b_mm",
     "d_mm",
@@ -15,6 +14,7 @@
   "eval_gate_mode": "soft",
   "cd_min": 0.05,
   "cd_max": 0.95,
+  "concrete_ultimate_strain": "Eurocode 2 (EN 1992-1-1, Table 3.1)",
   "architecture": {
     "h1": 48,
     "h2": 24,
@@ -23,59 +23,87 @@
     "dropout": 0.0,
     "use_failure_head": true
   },
+  "ensemble_aggregation": "mean of member moments and mean of member rupture probabilities",
+  "members": [
+    {
+      "seed": 1,
+      "file": "pinn_seed_1.pth",
+      "sha256": "11f0d48fcc84ef50a881f8b533d55c997698dc717955ddeb027bd91ef797f6b4"
+    },
+    {
+      "seed": 2,
+      "file": "pinn_seed_2.pth",
+      "sha256": "f4bb1e03e89b977c48c3c2fac5b4132b8f6ab2179e10d92fe148ba51d961eeca"
+    },
+    {
+      "seed": 3,
+      "file": "pinn_seed_3.pth",
+      "sha256": "5db91a021d81b2651058cb4027806c361844bc1192ef345be4715780d1002076"
+    },
+    {
+      "seed": 4,
+      "file": "pinn_seed_4.pth",
+      "sha256": "704fde6ae7ec4a4a411542c32cd25cc38b4800b5b8bc1b46dc5c083fa9036309"
+    },
+    {
+      "seed": 5,
+      "file": "pinn_seed_5.pth",
+      "sha256": "73a48bf62de34ae65aa4c356af8aa7f5ee5d9094c616591d9057bf1fd7c7db4a"
+    }
+  ],
   "scalers": {
     "mu_x": [
-      185.69300842285156,
-      243.1421661376953,
-      45.323402404785156,
-      473.98748779296875,
-      57.8034782409668,
-      1071.2623291015625
+      191.16177368164062,
+      251.67848205566406,
+      44.51206588745117,
+      535.4721069335938,
+      60.90960693359375,
+      1151.96435546875
     ],
     "std_x": [
-      33.31732177734375,
-      80.0338363647461,
-      15.75733757019043,
-      323.5674743652344,
-      23.076740264892578,
-      361.0076904296875
+      61.188011169433594,
+      94.10823059082031,
+      16.579753875732422,
+      465.1487121582031,
+      26.76175308227539,
+      405.71246337890625
     ],
-    "mu_y": 0.001391876838169992,
-    "std_y": 0.0005270338733680546
+    "mu_y": 0.0014827081467956305,
+    "std_y": 0.0006484002224169672
   },
   "source_run": {
-    "seed": 1,
-    "development_specimens": 200,
+    "ensemble_members": 5,
+    "development_specimens": 225,
+    "test_specimens": 97,
     "validation_folds": 5,
-    "initial_epochs": 636,
-    "fine_tuning_epochs": 55,
+    "refit_epochs": 327,
+    "fine_tuning_epochs": 60,
     "rupture_capacity_loss_weight": 1.0
   },
-  "checkpoint_sha256": "21c72c4d5242a3a197ed8867bf10b561b0d45c79bfb4cf7d27b45032b2bc5229",
   "development_ranges": {
     "b_mm": [
-      125.0,
-      280.0
+      100.0,
+      500.0
     ],
     "d_mm": [
       122.29,
-      510.5
+      575.0
     ],
     "fc_MPa": [
-      25.1,
-      114.9
+      22.66,
+      113.592
     ],
     "Af_mm2": [
-      56.6,
-      1963.5
+      28.0,
+      2400.0
     ],
     "Ef_GPa": [
       35.63,
-      140.0
+      148.0
     ],
     "ffu_MPa": [
       489.3,
-      2401.0
+      2542.3
     ]
   }
 }

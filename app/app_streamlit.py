@@ -241,13 +241,15 @@ def model_scope(predictor: Predictor) -> None:
     st.subheader("Model and scope")
     run = predictor.metadata["source_run"]
     st.write(
-        f"The PINN was fitted and fine-tuned on {run['development_specimens']} specimens, "
-        f"using settings selected by {run['validation_folds']}-fold cross-validation. "
-        f"The deployed fit uses initialisation seed {run['seed']}."
+        f"The estimate is the mean of {run['ensemble_members']} PINNs, each fitted and fine-tuned on "
+        f"{run['development_specimens']} specimens using settings selected by {run['validation_folds']}-fold "
+        "cross-validation. The networks differ only in their initialisation seed."
     )
     st.write(
-        "Capacity estimates for crushing and rupture are blended using the predicted rupture probability. "
-        f"FRP rupture is reported when that probability is at least {predictor.threshold:.2f}."
+        "In each network, capacity estimates for crushing and rupture are blended using the predicted rupture "
+        "probability. The rupture probabilities of the networks are averaged, and FRP rupture is reported when "
+        f"the mean is at least {predictor.threshold:.2f}. The sectional terms use the ultimate concrete strain "
+        "of Eurocode 2."
     )
     st.write(
         "The model covers simply supported concrete beams with internal longitudinal FRP bars and "

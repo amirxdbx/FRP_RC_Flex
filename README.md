@@ -26,7 +26,7 @@ The app returns:
 - FR probability `p_fr`
 - CC probability `p_cc`
 - predicted dominant failure mode
-- branch moments and physics-related internal quantities
+- branch moments and physics-related internal quantities (means over the five networks)
 
 ## Local Setup
 
@@ -36,9 +36,13 @@ pip install -r requirements.txt
 
 ## Model
 
-The app uses the fine-tuned seed-1 PINN. Training settings were selected by five-fold
-cross-validation on 200 development specimens. The checkpoint and matching feature
-scalers are bundled in `artifacts/`. Capacity estimates are reported in kN·m.
+The app uses the five-member PINN ensemble reported in the manuscript. Each member was
+fitted and fine-tuned on the 225 development specimens, with settings selected by five-fold
+cross-validation, and the members differ only in their initialisation seed. The estimate is
+the mean of the member moments, and the reported rupture probability is the mean of the
+member probabilities. The sectional terms use the ultimate concrete strain of Eurocode 2
+(EN 1992-1-1, Table 3.1). The checkpoints and matching feature scalers are bundled in
+`artifacts/`. Capacity estimates are reported in kN·m.
 The model covers simply supported FRP-reinforced concrete beams with flexural failure
 by concrete crushing or FRP rupture.
 
@@ -68,6 +72,6 @@ python -m app.predict_cli --input sample_input.csv --output predictions.csv
 
 ## Notes
 
-- The bundled model artifact is `artifacts/best_pinn_phys.pth`.
-- The reconstructed normalization statistics are stored in `artifacts/model_metadata.json`.
+- The bundled checkpoints are `artifacts/pinn_seed_1.pth` to `artifacts/pinn_seed_5.pth`.
+- The normalization statistics, checkpoint hashes and development input ranges are stored in `artifacts/model_metadata.json`.
 - If you later want a cleaner public-facing UI, keep FastAPI as the backend and put Streamlit or a custom frontend on top of it.

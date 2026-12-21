@@ -266,8 +266,8 @@ def model_scope(predictor: Predictor) -> None:
         st.write(
             "In each network, capacity estimates for crushing and rupture are blended using the predicted rupture "
             "probability. The rupture probabilities of the networks are averaged, and FRP rupture is reported when "
-            f"the mean is at least {predictor.threshold:.2f}. The sectional terms use the ultimate concrete strain "
-            "of Eurocode 2."
+            f"the mean is at least {predictor.threshold:.2f}. The sectional terms use the concrete stress–strain "
+            "relation of EN 1992-1-1:2023."
         )
         st.markdown("**Scope**")
         st.write(

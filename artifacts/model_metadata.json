@@ -1,5 +1,5 @@
 {
-  "model_name": "frp_rc_pinn_ensemble5_ec2",
+  "model_name": "frp_rc_pinn_ensemble5_ec2023",
   "feature_names": [
     "b_mm",
     "d_mm",
@@ -14,7 +14,7 @@
   "eval_gate_mode": "soft",
   "cd_min": 0.05,
   "cd_max": 0.95,
-  "concrete_ultimate_strain": "Eurocode 2 (EN 1992-1-1, Table 3.1)",
+  "concrete_model": "EN 1992-1-1:2023, 5.1.6(3): stress-strain relation of Formulae (5.6) to (5.9) with E_cm = 9500 f_c^(1/3) and f_cm = f_c; ultimate strain eps_cu1 from Formula (5.10)",
   "architecture": {
     "h1": 48,
     "h2": 24,
@@ -28,27 +28,27 @@
     {
       "seed": 1,
       "file": "pinn_seed_1.pth",
-      "sha256": "11f0d48fcc84ef50a881f8b533d55c997698dc717955ddeb027bd91ef797f6b4"
+      "sha256": "8470cb2d3cfd4c02c11dba37ab55a41133340410473573b83e1fc66e92d24102"
     },
     {
       "seed": 2,
       "file": "pinn_seed_2.pth",
-      "sha256": "f4bb1e03e89b977c48c3c2fac5b4132b8f6ab2179e10d92fe148ba51d961eeca"
+      "sha256": "b41da1ada18ffbe39ea8f34eed9e05010ab9aad47506bc7a96eb2cdea905576f"
     },
     {
       "seed": 3,
       "file": "pinn_seed_3.pth",
-      "sha256": "5db91a021d81b2651058cb4027806c361844bc1192ef345be4715780d1002076"
+      "sha256": "284cc3327b03254be0c848547c0ec277ea9104e2e542f8f5aeab6cf03cbb6622"
     },
     {
       "seed": 4,
       "file": "pinn_seed_4.pth",
-      "sha256": "704fde6ae7ec4a4a411542c32cd25cc38b4800b5b8bc1b46dc5c083fa9036309"
+      "sha256": "5cafa41f3112011d73b5c6dd32e26f2bd0e69b82530f3c18cad4e38618d44d78"
     },
     {
       "seed": 5,
       "file": "pinn_seed_5.pth",
-      "sha256": "73a48bf62de34ae65aa4c356af8aa7f5ee5d9094c616591d9057bf1fd7c7db4a"
+      "sha256": "80311aff4e5c061f7603281e18f0c5fa137f02b3ad96e2cefae5ceeb226a12a3"
     }
   ],
   "scalers": {
@@ -76,8 +76,8 @@
     "development_specimens": 225,
     "test_specimens": 97,
     "validation_folds": 5,
-    "refit_epochs": 327,
-    "fine_tuning_epochs": 60,
+    "refit_epochs": 309,
+    "fine_tuning_epochs": 15,
     "rupture_capacity_loss_weight": 1.0
   },
   "development_ranges": {

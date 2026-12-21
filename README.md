@@ -40,8 +40,9 @@ The app uses the five-member PINN ensemble reported in the manuscript. Each memb
 fitted and fine-tuned on the 225 development specimens, with settings selected by five-fold
 cross-validation, and the members differ only in their initialisation seed. The estimate is
 the mean of the member moments, and the reported rupture probability is the mean of the
-member probabilities. The sectional terms use the ultimate concrete strain of Eurocode 2
-(EN 1992-1-1, Table 3.1). The checkpoints and matching feature scalers are bundled in
+member probabilities. The sectional terms use the concrete stress–strain relation of
+EN 1992-1-1:2023 (5.1.6(3), Formulae (5.6) to (5.10)), with the mean strength taken as the
+cylinder strength of the beam. The checkpoints and matching feature scalers are bundled in
 `artifacts/`. Capacity estimates are reported in kN·m.
 The model covers simply supported FRP-reinforced concrete beams with flexural failure
 by concrete crushing or FRP rupture.

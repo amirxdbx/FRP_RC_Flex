@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import numpy as np
 import torch
 from torch import nn
 
@@ -9,15 +10,47 @@ from torch import nn
 EPS = 1e-9
 EF_IS_GPA = True
 
+# Concrete in compression: EN 1992-1-1:2023, 5.1.6(3), Formulae (5.6) to (5.10), with the mean
+# strength f_cm taken as the cylinder strength f_c of the beam, as in the training code.
+K_E = 9500.0  # Formula (5.1), E_cm = k_E f_cm^(1/3) MPa, quartzite aggregate
+_GL_NODES, _GL_WEIGHTS = np.polynomial.legendre.leggauss(32)
+GL_U = 0.5 * (_GL_NODES + 1.0)  # quadrature points on [0, 1]
+GL_W = 0.5 * _GL_WEIGHTS
+
 
 def eps_cu_of(fc: torch.Tensor) -> torch.Tensor:
-    """Ultimate concrete strain from Eurocode 2 (EN 1992-1-1, Table 3.1).
+    """Ultimate concrete strain eps_cu1, EN 1992-1-1:2023 Formula (5.10).
 
-    0.0035 for f_c <= 50 MPa, otherwise (2.6 + 35[(90 - f_c)/100]^4)/1000,
-    held at 0.0026 above 90 MPa.
+    (2.8 + 14(1 - f_c/108)^4)/1000, at most 0.0035, with f_c held at 108 MPa above that value.
     """
-    f = torch.clamp(fc, 50.0, 90.0)
-    return torch.where(fc <= 50.0, torch.full_like(fc, 0.0035), 1e-3 * (2.6 + 35.0 * ((90.0 - f) / 100.0) ** 4))
+    f = torch.clamp(fc, max=108.0)
+    return torch.clamp(1e-3 * (2.8 + 14.0 * (1.0 - f / 108.0) ** 4), max=0.0035)
+
+
+def concrete_curve_params(fc: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """E_cm (MPa), eps_c1 and k of Formulae (5.1), (5.9) and (5.7)."""
+    root = fc ** (1.0 / 3.0)
+    eps_c1 = 1e-3 * torch.clamp(0.7 * root, max=2.8)
+    E_cm = K_E * root
+    return E_cm, eps_c1, 1.05 * E_cm * eps_c1 / fc
+
+
+def stress_block_factors(eps_top: torch.Tensor, fc: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """alpha and beta of the rectangular block equivalent to Formula (5.6) for a top-fibre strain eps_top.
+
+    C = alpha f_c b (beta c), acting at beta c / 2 from the top; integrals of the curve over the
+    compression zone by 32-point Gauss-Legendre quadrature.
+    """
+    _, eps_c1, k = concrete_curve_params(fc)
+    u = torch.as_tensor(GL_U, dtype=eps_top.dtype, device=eps_top.device)
+    w = torch.as_tensor(GL_W, dtype=eps_top.dtype, device=eps_top.device)
+    eta = torch.clamp(eps_top, min=1e-9).unsqueeze(-1) * u / eps_c1.unsqueeze(-1)
+    kk = k.unsqueeze(-1)
+    ratio = (kk * eta - eta**2) / (1.0 + (kk - 2.0) * eta)  # sigma_c / f_c
+    mean = (w * ratio).sum(-1)
+    first = (w * ratio * u).sum(-1)
+    beta = torch.clamp(2.0 * (1.0 - first / (mean + EPS)), 0.05, 0.95)
+    return mean / beta, beta
 
 
 class PINNFRP(nn.Module):
@@ -103,8 +136,6 @@ def compute_aci_terms_from_raw_two_cd(
     cd_max: float,
 ) -> PhysicsOutputs:
     Ef_mpa = Ef * (1000.0 if EF_IS_GPA else 1.0)
-    Ec_mpa = 4700.0 * torch.sqrt(fc)
-    eps_c_prime = 1.7 * fc / (Ec_mpa + EPS)
     eps_cu = eps_cu_of(fc)
 
     u_cr = cd_cr_raw.squeeze(1)
@@ -130,9 +161,7 @@ def compute_aci_terms_from_raw_two_cd(
     f_cap_cr = torch.minimum(f_unc_cr, ffu)
     T_cr = Af * f_cap_cr
 
-    beta_cr = (4.0 * eps_c_prime - eps_cu) / (6.0 * eps_c_prime - 2.0 * eps_cu + EPS)
-    beta_cr = torch.clamp(beta_cr, 0.05, 0.95)
-    alpha_cr = (3.0 * eps_cu * eps_c_prime - eps_cu**2) / (3.0 * beta_cr * (eps_c_prime**2) + EPS)
+    alpha_cr, beta_cr = stress_block_factors(eps_cu, fc)
     a_cr = beta_cr * c_cr
     C_cr = alpha_cr * fc * b * a_cr
     Mn_cr = T_cr * (d - 0.5 * a_cr) / 1e6
@@ -141,9 +170,7 @@ def compute_aci_terms_from_raw_two_cd(
     eps_c_fr = eps_f_fr * c_fr / (d - c_fr + EPS)
     eps_c_fr = torch.minimum(torch.clamp(eps_c_fr, min=0.0), eps_cu)
 
-    beta_fr = (4.0 * eps_c_prime - eps_c_fr) / (6.0 * eps_c_prime - 2.0 * eps_c_fr + EPS)
-    beta_fr = torch.clamp(beta_fr, 0.05, 0.95)
-    alpha_fr = (3.0 * eps_c_fr * eps_c_prime - eps_c_fr**2) / (3.0 * beta_fr * (eps_c_prime**2) + EPS)
+    alpha_fr, beta_fr = stress_block_factors(eps_c_fr, fc)
     a_fr = beta_fr * c_fr
     C_fr = alpha_fr * fc * b * a_fr
     Mn_fr = T_fr * (d - 0.5 * a_fr) / 1e6
